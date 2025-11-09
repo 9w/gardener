@@ -1,12 +1,9 @@
-const debug = require('debug')('gardener');
-const _ = require('lodash');
-const rp = require('request-promise-native');
-
 class gardener {
-    constructor({github_token, owner, repo, app_name, messages}) {
+    constructor({github_token, owner, repo, app_name, messages, debug = false}) {
         this.domain = 'https://api.github.com';
         this.owner = owner;
         this.repo = repo;
+        this.debug = debug;
         this.messages = messages || [
             "🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱",
             "I need to mow the lawn.",
@@ -32,73 +29,109 @@ class gardener {
             Accept: 'application/vnd.github.v3+json',
             Authorization: `token ${github_token}`,
             'User-Agent': app_name
+        };
+    }
+
+    log(message, data) {
+        if (this.debug) {
+            console.log(`[gardener] ${message}`, data || '');
         }
     }
+
+    async request(url, options = {}) {
+        try {
+            this.log(`Request: ${options.method || 'GET'} ${url}`);
+
+            const response = await fetch(url, {
+                method: options.method || 'GET',
+                headers: this.headers,
+                body: options.body ? JSON.stringify(options.body) : undefined
+            });
+
+            if (!response.ok) {
+                throw new Error(`GitHub API Error: ${response.status} ${response.statusText}`);
+            }
+
+            const data = await response.json();
+            this.log('Response:', data);
+
+            return data;
+        } catch (error) {
+            console.error(`Request failed: ${error.message}`);
+            throw error;
+        }
+    }
+
+    getRandomMessage() {
+        return this.messages[Math.floor(Math.random() * this.messages.length)];
+    }
+
     async get_master() {
-        await rp({
-            url: `${this.domain}/repos/${this.owner}/${this.repo}/branches/master`,
-            method: 'get',
-            headers: this.headers,
-            json: true,
-            transform: (body) => {
-                debug(body);
-                this.commit_sha = _.get(body, 'commit.sha');
-            }
-        })
+        const data = await this.request(
+            `${this.domain}/repos/${this.owner}/${this.repo}/branches/master`
+        );
+        this.commit_sha = data?.commit?.sha;
+        if (!this.commit_sha) {
+            throw new Error('Failed to get commit SHA from master branch');
+        }
     }
+
     async get_tree() {
-        await rp({
-            url: `${this.domain}/repos/${this.owner}/${this.repo}/git/trees/${this.commit_sha}`,
-            method: 'get',
-            headers: this.headers,
-            json: true,
-            transform: (body) => {
-                debug(body);
-                this.tree = _.get(body, 'tree');
-            }
-        })
+        const data = await this.request(
+            `${this.domain}/repos/${this.owner}/${this.repo}/git/trees/${this.commit_sha}`
+        );
+        this.tree = data?.tree;
+        if (!this.tree) {
+            throw new Error('Failed to get tree from commit');
+        }
     }
+
     async create_tree() {
-        await rp({
-            url: `${this.domain}/repos/${this.owner}/${this.repo}/git/trees`,
-            method: 'post',
-            headers: this.headers,
-            json: {
-                "tree": this.tree
-            },
-            transform: (body) => {
-                debug(body);
-                this.new_tree_sha = _.get(body, 'sha');
+        const data = await this.request(
+            `${this.domain}/repos/${this.owner}/${this.repo}/git/trees`,
+            {
+                method: 'POST',
+                body: { tree: this.tree }
             }
-        })
+        );
+        this.new_tree_sha = data?.sha;
+        if (!this.new_tree_sha) {
+            throw new Error('Failed to create tree');
+        }
     }
+
     async create_commit() {
-        const response = await rp({
-            url: `${this.domain}/repos/${this.owner}/${this.repo}/git/commits`,
-            method: 'post',
-            headers: this.headers,
-            json: {                
-                message: _.sample(this.messages),
-                tree: this.new_tree_sha
-            },
-            transform: (body) => {
-                debug(body);
-                this.new_commit_sha = _.get(body, 'sha');
+        const data = await this.request(
+            `${this.domain}/repos/${this.owner}/${this.repo}/git/commits`,
+            {
+                method: 'POST',
+                body: {
+                    message: this.getRandomMessage(),
+                    tree: this.new_tree_sha
+                }
             }
-        })
+        );
+        this.new_commit_sha = data?.sha;
+        if (!this.new_commit_sha) {
+            throw new Error('Failed to create commit');
+        }
     }
+
     async update_reference() {
-        const response = await rp({
-            url: `${this.domain}/repos/${this.owner}/${this.repo}/git/refs/heads/master`,
-            method: 'patch',
-            headers: this.headers,
-            json: {                
-                sha: this.new_commit_sha,
-                force: true
+        const data = await this.request(
+            `${this.domain}/repos/${this.owner}/${this.repo}/git/refs/heads/master`,
+            {
+                method: 'PATCH',
+                body: {
+                    sha: this.new_commit_sha,
+                    force: false
+                }
             }
-        })
-        debug(response);
+        );
+        this.log('Reference updated successfully', data);
+        return data;
     }
+
     async run() {
         await this.get_master();
         await this.get_tree();
