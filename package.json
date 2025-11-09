@@ -1,22 +1,23 @@
 {
   "name": "gardener",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.0.0",
+  "description": "Automate GitHub contribution commits using GitHub API",
   "main": "index.js",
   "scripts": {
-    "test": "DEBUG=* node index"
+    "start": "node index.js",
+    "dev": "DEBUG=gardener node index.js",
+    "test": "mocha"
   },
-  "keywords": [],
+  "keywords": ["github", "commit", "automation", "contribution"],
   "author": "",
   "license": "ISC",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "dependencies": {
-    "debug": "^4.1.1",
-    "dotenv": "^6.2.0",
-    "lodash": "^4.17.11",
-    "request": "^2.88.0",
-    "request-promise-native": "^1.0.5"
+    "dotenv": "^17.2.3"
   },
   "devDependencies": {
-    "mocha": "^5.2.0"
+    "mocha": "^11.0.0"
   }
 }
