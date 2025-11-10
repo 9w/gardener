@@ -1,5 +1,6 @@
 require('dotenv').config();
-const gardenerBot = require("./gardener");
+const Gardener = require("./gardener");
+const GitHubClient = require("./githubClient");
 
 (async () => {
     try {
@@ -17,16 +18,24 @@ const gardenerBot = require("./gardener");
         const owner = process.env.OWNER;
         const repo = process.env.REPO;
         const app_name = process.env.APP_NAME;
+        const branch = process.env.BRANCH || 'master';
         const debug = process.env.DEBUG === 'gardener' || process.env.DEBUG === '*';
 
-        console.log(`🌱 Starting gardener for ${owner}/${repo}...`);
+        console.log(`🌱 Starting gardener for ${owner}/${repo} (branch: ${branch})...`);
 
-        const gardener = new gardenerBot({
-            github_token,
+        // Create GitHub API client
+        const githubClient = new GitHubClient({
+            token: github_token,
+            appName: app_name,
+            debug
+        });
+
+        // Create gardener with injected client
+        const gardener = new Gardener({
+            githubClient,
             owner,
             repo,
-            app_name,
-            debug
+            branch
         });
 
         await gardener.run();

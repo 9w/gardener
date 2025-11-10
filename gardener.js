@@ -1,9 +1,11 @@
+const GitHubClient = require('./githubClient');
+
 class gardener {
-    constructor({github_token, owner, repo, app_name, messages, debug = false}) {
-        this.domain = 'https://api.github.com';
+    constructor({githubClient, owner, repo, branch = 'master', messages}) {
+        this.githubClient = githubClient;
         this.owner = owner;
         this.repo = repo;
-        this.debug = debug;
+        this.branch = branch;
         this.messages = messages || [
             "🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱🌱",
             "I need to mow the lawn.",
@@ -25,41 +27,6 @@ class gardener {
             "Your lawn looks fantastic.",
             "Let me know about your lawns."
         ];
-        this.headers = {
-            Accept: 'application/vnd.github.v3+json',
-            Authorization: `token ${github_token}`,
-            'User-Agent': app_name
-        };
-    }
-
-    log(message, data) {
-        if (this.debug) {
-            console.log(`[gardener] ${message}`, data || '');
-        }
-    }
-
-    async request(url, options = {}) {
-        try {
-            this.log(`Request: ${options.method || 'GET'} ${url}`);
-
-            const response = await fetch(url, {
-                method: options.method || 'GET',
-                headers: this.headers,
-                body: options.body ? JSON.stringify(options.body) : undefined
-            });
-
-            if (!response.ok) {
-                throw new Error(`GitHub API Error: ${response.status} ${response.statusText}`);
-            }
-
-            const data = await response.json();
-            this.log('Response:', data);
-
-            return data;
-        } catch (error) {
-            console.error(`Request failed: ${error.message}`);
-            throw error;
-        }
     }
 
     getRandomMessage() {
@@ -67,69 +34,46 @@ class gardener {
     }
 
     async get_master() {
-        const data = await this.request(
-            `${this.domain}/repos/${this.owner}/${this.repo}/branches/master`
+        this.commit_sha = await this.githubClient.getBranch(
+            this.owner,
+            this.repo,
+            this.branch
         );
-        this.commit_sha = data?.commit?.sha;
-        if (!this.commit_sha) {
-            throw new Error('Failed to get commit SHA from master branch');
-        }
     }
 
     async get_tree() {
-        const data = await this.request(
-            `${this.domain}/repos/${this.owner}/${this.repo}/git/trees/${this.commit_sha}`
+        this.tree = await this.githubClient.getTree(
+            this.owner,
+            this.repo,
+            this.commit_sha
         );
-        this.tree = data?.tree;
-        if (!this.tree) {
-            throw new Error('Failed to get tree from commit');
-        }
     }
 
     async create_tree() {
-        const data = await this.request(
-            `${this.domain}/repos/${this.owner}/${this.repo}/git/trees`,
-            {
-                method: 'POST',
-                body: { tree: this.tree }
-            }
+        this.new_tree_sha = await this.githubClient.createTree(
+            this.owner,
+            this.repo,
+            this.tree
         );
-        this.new_tree_sha = data?.sha;
-        if (!this.new_tree_sha) {
-            throw new Error('Failed to create tree');
-        }
     }
 
     async create_commit() {
-        const data = await this.request(
-            `${this.domain}/repos/${this.owner}/${this.repo}/git/commits`,
-            {
-                method: 'POST',
-                body: {
-                    message: this.getRandomMessage(),
-                    tree: this.new_tree_sha
-                }
-            }
+        this.new_commit_sha = await this.githubClient.createCommit(
+            this.owner,
+            this.repo,
+            this.getRandomMessage(),
+            this.new_tree_sha
         );
-        this.new_commit_sha = data?.sha;
-        if (!this.new_commit_sha) {
-            throw new Error('Failed to create commit');
-        }
     }
 
     async update_reference() {
-        const data = await this.request(
-            `${this.domain}/repos/${this.owner}/${this.repo}/git/refs/heads/master`,
-            {
-                method: 'PATCH',
-                body: {
-                    sha: this.new_commit_sha,
-                    force: false
-                }
-            }
+        return await this.githubClient.updateReference(
+            this.owner,
+            this.repo,
+            this.branch,
+            this.new_commit_sha,
+            false
         );
-        this.log('Reference updated successfully', data);
-        return data;
     }
 
     async run() {
